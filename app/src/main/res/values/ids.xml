@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="backButton" type="id" />
+    <item name="titleText" type="id" />
+    <item name="searchInput" type="id" />
+    <item name="filterInstrumentButton" type="id" />
+    <item name="filterGenreButton" type="id" />
+    <item name="filterLocationButton" type="id" />
+    <item name="filterExperienceButton" type="id" />
+    <item name="bandRecyclerView" type="id" />
+</resources>
