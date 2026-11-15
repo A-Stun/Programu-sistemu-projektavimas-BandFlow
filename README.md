@@ -65,3 +65,12 @@ Klaidos / konflikto demonstravimas
 2. jau esančiam grupės nariui siųsti naujos prisijungimo užklausos;
 3. paprastam nariui ištrinti kito naudotojo sukurtos grupės;
 4. grupės kūrėjui palikti savo paties grupės.
+
+**Testavimas**
+
+Projektas turi automatinius pagrindinės logikos ir klientų duomenų izoliavimo testus. Testus galima paleisti naudojant Android Studio:
+1. Atidaryti testų katalogą.
+2. Pasirinkti norimą testų klasę.
+3. Paspausti Run prie testų klasės arba atskiro testo.
+Projekte yra:
+5 pagrindinės grupių paieškos (pagrindinio modulio) logikos testai (SearchServiceTest), 1 klientų duomenų izoliavimo testas (BandMembershipServiceTest). Visi 6 automatiniai testai sėkmingai praeina.
