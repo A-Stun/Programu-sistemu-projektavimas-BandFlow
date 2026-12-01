@@ -10,26 +10,26 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.bandflow.R;
 import com.example.bandflow.adapter.BandMembersAdapter;
-import com.example.bandflow.data.database.BandFlowDatabase;
-import com.example.bandflow.model.Band;
-import com.example.bandflow.model.BandMember;
+import com.example.bandflow.api.ApiClient;
+import com.example.bandflow.api.dto.BandMemberDto;
+import com.example.bandflow.api.dto.UserInstrumentDto;
 import com.example.bandflow.model.BandMemberItem;
 import com.example.bandflow.model.BandRole;
 import com.example.bandflow.model.User;
 import com.example.bandflow.model.UserInstrument;
-import com.example.bandflow.service.BandMembershipService;
 import com.example.bandflow.session.SessionManager;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class BandMembersActivity extends AppCompatActivity {
-    private BandFlowDatabase database;
-    private ExecutorService executor;
+
     private BandMembersAdapter adapter;
-    private BandMembershipService membershipService;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -39,71 +39,79 @@ public class BandMembersActivity extends AppCompatActivity {
             finish();
             return;
         }
+
         ImageButton backButton = findViewById(R.id.backButton);
         backButton.setOnClickListener(v -> finish());
-
         RecyclerView membersRecyclerView = findViewById(R.id.membersRecyclerView);
+
         adapter = new BandMembersAdapter();
         membersRecyclerView.setLayoutManager(new LinearLayoutManager(this));
         membersRecyclerView.setAdapter(adapter);
-        database = BandFlowDatabase.getInstance(this);
-        membershipService = new BandMembershipService(database);
-        adapter.setOnRemoveMemberClickListener(item -> removeMember(bandId,item));
-        executor = Executors.newSingleThreadExecutor();
+        adapter.setOnRemoveMemberClickListener(item -> removeMember(bandId, item));
         loadMembers(bandId);
     }
 
-    private void removeMember(int bandId, BandMemberItem item) {
-        executor.execute(() -> {
-            boolean removed = membershipService.removeMember(SessionManager.getCurrentUserId(),bandId,item.getUser().getId());
-            runOnUiThread(() -> {
-                if(removed){
-                    Toast.makeText(BandMembersActivity.this, "Member removed", Toast.LENGTH_SHORT).show();
-                    loadMembers(bandId);
+    private void loadMembers(int bandId) {
+        ApiClient.getApiService().getBandMembers(bandId).enqueue(new Callback<List<BandMemberDto>>() {
+            @Override
+            public void onResponse(Call<List<BandMemberDto>> call, Response<List<BandMemberDto>> response) {
+                if (response.isSuccessful() && response.body() != null) {
+                    List<BandMemberItem> items = new ArrayList<>();
+                    boolean currentUserIsAdmin = false;
+                    for (BandMemberDto dto : response.body()) {
+                        User user = new User();
+                        user.setId(dto.getUserId());
+                        user.setUsername(dto.getUsername());
+                        user.setName(dto.getName());
+                        List<UserInstrument> instruments = new ArrayList<>();
+                        for (UserInstrumentDto instrumentDto : dto.getInstruments()) {
+                            UserInstrument instrument = new UserInstrument();
+                            instrument.setUserId(dto.getUserId());
+                            instrument.setInstrument(instrumentDto.getInstrument());
+                            instrument.setExperienceLevel(instrumentDto.getExperienceLevel());
+                            instruments.add(instrument);
+                        }
+
+                        items.add(new BandMemberItem(user, dto.getRole(), instruments));
+                        if (dto.getUserId() == SessionManager.getCurrentUserId()) {
+                            currentUserIsAdmin = dto.getRole() == BandRole.ADMIN;
+                        }
+                    }
+                    adapter.setData(items, currentUserIsAdmin);
+                } else {
+                    showMessage("Server error: " + response.code());
                 }
-                else{
-                    Toast.makeText(BandMembersActivity.this, "Cannot remove member", Toast.LENGTH_SHORT).show();
-                }
-            });
+            }
+
+            @Override
+            public void onFailure(Call<List<BandMemberDto>> call, Throwable t) {
+                showMessage("Could not connect to server");
+            }
         });
     }
 
-    private void loadMembers(int bandId) {
-        executor.execute(() -> {
-            List<BandMemberItem> items = new ArrayList<>();
-            Band band = database.bandDao().getBandById(bandId);
-            if (band == null) {
-                return;
-            }
-            User creator = database.userDao().getUserById(band.getCreatedByUserId());
-            if (creator != null) {
-                List<UserInstrument> creatorInstruments = database.userInstrumentDao().getInstrumentsByUserId(creator.getId());
-                items.add(new BandMemberItem(creator, BandRole.ADMIN, creatorInstruments));
-            }
-
-            List<BandMember> members = database.bandMemberDao().getMembersByBandId(bandId);
-            for (BandMember member : members) {
-                if (member.getUserId() == band.getCreatedByUserId()) {
-                    continue;
+    private void removeMember(int bandId, BandMemberItem item) {
+        int memberUserId = item.getUser().getId();
+        ApiClient.getApiService().removeMember(bandId, memberUserId).enqueue(new Callback<Void>() {
+            @Override
+            public void onResponse(Call<Void> call, Response<Void> response) {
+                if (response.isSuccessful()) {
+                    showMessage("Member removed");
+                    loadMembers(bandId);
+                } else if (response.code() == 403) {
+                    showMessage("Cannot remove member");
+                } else {
+                    showMessage("Server error: " + response.code());
                 }
-                User user = database.userDao().getUserById(member.getUserId());
-                if (user == null) {
-                    continue;
-                }
-                List<UserInstrument> instruments = database.userInstrumentDao().getInstrumentsByUserId(user.getId());
-                items.add(new BandMemberItem(user, member.getRole(), instruments));
             }
-
-            int currentUserId = SessionManager.getCurrentUserId();
-            boolean currentUserIsAdmin = band.getCreatedByUserId() == currentUserId;
-            if (!currentUserIsAdmin) {
-                BandMember membership = database.bandMemberDao().getMembership(currentUserId, bandId);
-                currentUserIsAdmin = membership != null && membership.getRole() == BandRole.ADMIN;
+            @Override
+            public void onFailure(Call<Void> call, Throwable t) {
+                showMessage("Could not connect to server");
             }
-            boolean finalCurrentUserIsAdmin = currentUserIsAdmin;
-            runOnUiThread(() ->
-                    adapter.setData(items, finalCurrentUserIsAdmin)
-            );
         });
+    }
+
+    private void showMessage(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 }

@@ -9,12 +9,12 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.bandflow.R;
-import com.example.bandflow.data.database.BandFlowDatabase;
-import com.example.bandflow.model.User;
+import com.example.bandflow.api.ApiClient;
+import com.example.bandflow.api.dto.RegisterRequest;
 
-import java.util.ArrayList;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class RegisterActivity extends AppCompatActivity {
     private EditText usernameInput;
@@ -22,9 +22,7 @@ public class RegisterActivity extends AppCompatActivity {
     private EditText locationInput;
     private EditText passwordInput;
     private EditText confirmPasswordInput;
-
-    private BandFlowDatabase database;
-    private ExecutorService executor;
+    private Button registerButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,10 +35,7 @@ public class RegisterActivity extends AppCompatActivity {
         locationInput = findViewById(R.id.locationInput);
         passwordInput = findViewById(R.id.passwordInput);
         confirmPasswordInput = findViewById(R.id.confirmPasswordInput);
-        Button registerButton = findViewById(R.id.registerButton);
-
-        database = BandFlowDatabase.getInstance(this);
-        executor = Executors.newSingleThreadExecutor();
+        registerButton = findViewById(R.id.registerButton);
 
         backButton.setOnClickListener(v -> finish());
         registerButton.setOnClickListener(v -> registerUser());
@@ -54,49 +49,58 @@ public class RegisterActivity extends AppCompatActivity {
         String confirmPassword = confirmPasswordInput.getText().toString();
 
         if (username.isEmpty()) {
-            Toast.makeText(this, "Enter username", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (name.isEmpty()) {
-            Toast.makeText(this, "Enter name", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (location.isEmpty()) {
-            Toast.makeText(this, "Enter location", Toast.LENGTH_SHORT).show();
+            showMessage("Enter username");
             return;
         }
 
-        if (password.isEmpty()) {
-            Toast.makeText(this, "Enter password", Toast.LENGTH_SHORT).show();
+        if (name.isEmpty()) {
+            showMessage("Enter name");
+            return;
+        }
+
+        if (location.isEmpty()) {
+            showMessage("Enter location");
+            return;
+        }
+
+        if (password.length() < 8) {
+            showMessage("Password must contain at least 8 characters");
             return;
         }
 
         if (!password.equals(confirmPassword)) {
-            Toast.makeText(this, "Passwords do not match", Toast.LENGTH_SHORT).show();
+            showMessage("Passwords do not match");
             return;
         }
 
-        executor.execute(() -> {
-            User existingUser = database.userDao().getUserByUsername(username);
-            if (existingUser != null) {
-                runOnUiThread(() ->
-                        Toast.makeText(RegisterActivity.this, "Username already exists", Toast.LENGTH_SHORT).show()
-                );
-                return;
-            }
+        RegisterRequest request = new RegisterRequest(username, name, location, password, confirmPassword);
+        registerButton.setEnabled(false);
 
-            User user = new User();
-            user.setUsername(username);
-            user.setName(name);
-            user.setLocation(location);
-            user.setPassword(password);
-            user.setFavouriteGenres(new ArrayList<>());
+        ApiClient.getApiService().register(request).enqueue(new Callback<Void>() {
+                    @Override
+                    public void onResponse(Call<Void> call, Response<Void> response){
+                        registerButton.setEnabled(true);
+                        if (response.isSuccessful()) {
+                            showMessage("Registration successful");
+                            finish();
+                        } else if (response.code() == 409) {
+                            showMessage("Username already exists");
+                        } else if (response.code() == 400) {
+                            showMessage("Invalid registration data");
+                        } else {
+                            showMessage("Server error: " + response.code());
+                        }
+                    }
 
-            database.userDao().insert(user);
-            runOnUiThread(() -> {
-                Toast.makeText(RegisterActivity.this, "Registration successful", Toast.LENGTH_SHORT).show();
-                finish();
-            });
-        });
+                    @Override
+                    public void onFailure(Call<Void> call, Throwable t) {
+                        registerButton.setEnabled(true);
+                        showMessage("Could not connect to server");
+                    }
+                });
+    }
+
+    private void showMessage(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 }

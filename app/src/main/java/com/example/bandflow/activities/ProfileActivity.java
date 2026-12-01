@@ -13,18 +13,22 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.bandflow.R;
 import com.example.bandflow.adapter.ProfileInstrumentAdapter;
-import com.example.bandflow.data.database.BandFlowDatabase;
+import com.example.bandflow.api.ApiClient;
+import com.example.bandflow.api.dto.ProfileDto;
+import com.example.bandflow.api.dto.ProfileRequest;
+import com.example.bandflow.api.dto.UserInstrumentDto;
 import com.example.bandflow.model.ExperienceLevel;
 import com.example.bandflow.model.Genre;
 import com.example.bandflow.model.Instrument;
-import com.example.bandflow.model.User;
 import com.example.bandflow.model.UserInstrument;
 import com.example.bandflow.session.SessionManager;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class ProfileActivity extends AppCompatActivity {
     private RecyclerView instrumentsRecyclerView;
@@ -42,16 +46,11 @@ public class ProfileActivity extends AppCompatActivity {
     private final List<Genre> selectedGenres = new ArrayList<>();
     private final List<UserInstrument> editedInstruments = new ArrayList<>();
 
-    private BandFlowDatabase database;
-    private ExecutorService executor;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_profile);
-
-        database = BandFlowDatabase.getInstance(this);
-        executor = Executors.newSingleThreadExecutor();
 
         instrumentsRecyclerView = findViewById(R.id.instrumentsRecyclerView);
         nameInput = findViewById(R.id.nameInput);
@@ -78,40 +77,26 @@ public class ProfileActivity extends AppCompatActivity {
         });
         addInstrumentButton.setOnClickListener(v -> showAddInstrumentDialog());
         backButton.setOnClickListener(v -> finish());
-        loadInstruments();
         loadProfile();
-        loadInstruments();
-    }
-
-
-    private void loadInstruments() {
-        executor.execute(() -> {
-            int currentUserId = SessionManager.getCurrentUserId();
-            List<UserInstrument> instruments = database.userInstrumentDao().getInstrumentsByUserId(currentUserId);
-            runOnUiThread(() -> {
-                editedInstruments.clear();
-                editedInstruments.addAll(instruments);
-                instrumentAdapter.setData(editedInstruments);
-            });
-        });
     }
 
     private void loadProfile() {
-        executor.execute(() -> {
-            int currentUserId = SessionManager.getCurrentUserId();
-            User user = database.userDao().getUserById(currentUserId);
-            if (user == null) {
-                return;
-            }
-            runOnUiThread(() -> {
-                nameInput.setText(user.getName());
-                locationInput.setText(user.getLocation());
-                selectedGenres.clear();
-                if (user.getFavouriteGenres() != null) {
-                    selectedGenres.addAll(user.getFavouriteGenres());
+        saveProfileButton.setEnabled(false);
+        ApiClient.getApiService().getProfile().enqueue(new Callback<ProfileDto>() {
+            @Override
+            public void onResponse(Call<ProfileDto> call, Response<ProfileDto> response) {
+                if (response.isSuccessful() && response.body() != null) {
+                    applyProfile(response.body());
+                    saveProfileButton.setEnabled(true);
+                } else {
+                    showMessage("Server error: " + response.code());
                 }
-                updateGenreButtonText();
-            });
+            }
+
+            @Override
+            public void onFailure(Call<ProfileDto> call, Throwable t) {
+                showMessage("Could not connect to server");
+            }
         });
     }
 
@@ -177,65 +162,65 @@ public class ProfileActivity extends AppCompatActivity {
         String currentPassword = currentPasswordInput.getText().toString();
         String newPassword = newPasswordInput.getText().toString();
         String confirmPassword = confirmPasswordInput.getText().toString();
+
         if (name.isEmpty()) {
-            Toast.makeText(this, "Enter name", Toast.LENGTH_SHORT).show();
+            showMessage("Enter name");
             return;
         }
 
         if (location.isEmpty()) {
-            Toast.makeText(this, "Enter location", Toast.LENGTH_SHORT).show();
+            showMessage("Enter location");
             return;
         }
 
-        executor.execute(() -> {
-            int currentUserId = SessionManager.getCurrentUserId();
-            User user = database.userDao().getUserById(currentUserId);
-            if (user == null) {
+        boolean wantsToChangePassword = !currentPassword.isEmpty() || !newPassword.isEmpty() || !confirmPassword.isEmpty();
+        if (wantsToChangePassword) {
+            if (currentPassword.isEmpty()) {
+                showMessage("Enter current password");
                 return;
             }
-            boolean wantsToChangePassword = !currentPassword.isEmpty() || !newPassword.isEmpty() || !confirmPassword.isEmpty();
-            if (wantsToChangePassword) {
-                if (!user.getPassword().equals(currentPassword)) {
-                    runOnUiThread(() ->
-                            Toast.makeText(ProfileActivity.this, "Current password is incorrect", Toast.LENGTH_SHORT).show()
-                    );
-                    return;
-                }
-                if (newPassword.isEmpty()) {
-                    runOnUiThread(() ->
-                            Toast.makeText(ProfileActivity.this, "Enter new password", Toast.LENGTH_SHORT).show()
-                    );
-                    return;
-                }
 
-                if (!newPassword.equals(confirmPassword)) {
-                    runOnUiThread(() ->
-                            Toast.makeText(ProfileActivity.this, "Passwords do not match", Toast.LENGTH_SHORT).show()
-                    );
-                    return;
-                }
-                user.setPassword(newPassword);
+            if (newPassword.length() < 8) {
+                showMessage("Password must contain at least 8 characters");
+                return;
             }
 
-            user.setName(name);
-            user.setLocation(location);
-            user.setFavouriteGenres(new ArrayList<>(selectedGenres));
-            database.userDao().update(user);
+            if (!newPassword.equals(confirmPassword)) {
+                showMessage("Passwords do not match");
+                return;
+            }
+        }
 
-            database.userInstrumentDao().deleteInstrumentsByUserId(currentUserId);
-            for (UserInstrument edited : editedInstruments) {
-                UserInstrument instrument = new UserInstrument();
-                instrument.setUserId(currentUserId);
-                instrument.setInstrument(edited.getInstrument());
-                instrument.setExperienceLevel(edited.getExperienceLevel());
-                database.userInstrumentDao().insert(instrument);}
-            runOnUiThread(() -> {
-                Toast.makeText(ProfileActivity.this, "Profile saved", Toast.LENGTH_SHORT).show();
-                currentPasswordInput.setText("");
-                newPasswordInput.setText("");
-                confirmPasswordInput.setText("");
-                loadInstruments();
-            });
+        List<UserInstrumentDto> instruments = new ArrayList<>();
+        for (UserInstrument instrument : editedInstruments) {
+            instruments.add(new UserInstrumentDto(instrument.getInstrument(), instrument.getExperienceLevel()));
+        }
+
+        ProfileRequest request = new ProfileRequest(name, location, new ArrayList<>(selectedGenres), instruments, currentPassword, newPassword, confirmPassword);
+        saveProfileButton.setEnabled(false);
+
+        ApiClient.getApiService().updateProfile(request).enqueue(new Callback<ProfileDto>() {
+            @Override
+            public void onResponse(Call<ProfileDto> call, Response<ProfileDto> response) {
+                saveProfileButton.setEnabled(true);
+                if (response.isSuccessful() && response.body() != null) {
+                    applyProfile(response.body());
+                    currentPasswordInput.setText("");
+                    newPasswordInput.setText("");
+                    confirmPasswordInput.setText("");
+                    showMessage("Profile saved");
+                } else if (response.code() == 400) {
+                    showMessage("Invalid profile data or password");
+                } else {
+                    showMessage("Server error: " + response.code());
+                }
+            }
+
+            @Override
+            public void onFailure(Call<ProfileDto> call, Throwable t) {
+                saveProfileButton.setEnabled(true);
+                showMessage("Could not connect to server");
+            }
         });
     }
 
@@ -258,5 +243,32 @@ public class ProfileActivity extends AppCompatActivity {
                                 selectedGenres.remove(genre);
                             }
                         }).setPositiveButton("OK", (dialog, which) -> updateGenreButtonText()).setNegativeButton("Cancel", null).show();
+    }
+
+    private void applyProfile(ProfileDto profile) {
+        nameInput.setText(profile.getName());
+        locationInput.setText(profile.getLocation());
+        selectedGenres.clear();
+        selectedGenres.addAll(profile.getFavouriteGenres());
+
+        updateGenreButtonText();
+        editedInstruments.clear();
+        for (UserInstrumentDto dto : profile.getInstruments()) {
+            UserInstrument instrument = new UserInstrument();
+            instrument.setUserId(profile.getUserId());
+            instrument.setInstrument(dto.getInstrument());
+            instrument.setExperienceLevel(dto.getExperienceLevel());
+            editedInstruments.add(instrument);
+        }
+        instrumentAdapter.setData(editedInstruments);
+        if (SessionManager.getCurrentUser() != null){
+            SessionManager.getCurrentUser().setName(profile.getName());
+            SessionManager.getCurrentUser().setLocation(profile.getLocation());
+            SessionManager.getCurrentUser().setFavouriteGenres(new ArrayList<>(selectedGenres));
+        }
+    }
+
+    private void showMessage(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 }

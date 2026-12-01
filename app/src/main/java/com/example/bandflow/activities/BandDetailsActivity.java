@@ -12,22 +12,15 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.bandflow.R;
-import com.example.bandflow.data.database.BandFlowDatabase;
-import com.example.bandflow.model.Band;
-import com.example.bandflow.model.BandMember;
+import com.example.bandflow.api.ApiClient;
+import com.example.bandflow.api.dto.BandDto;
 import com.example.bandflow.model.BandRole;
-import com.example.bandflow.service.BandMembershipService;
-import com.example.bandflow.session.SessionManager;
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class BandDetailsActivity extends AppCompatActivity {
-
-    private BandFlowDatabase database;
-    private ExecutorService executor;
-    private BandMembershipService membershipService;
-
     private int bandId;
 
     private TextView bandNameText;
@@ -45,10 +38,6 @@ public class BandDetailsActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_band_details);
-
-        database = BandFlowDatabase.getInstance(this);
-        executor = Executors.newSingleThreadExecutor();
-        membershipService = new BandMembershipService(database);
 
         bandId = getIntent().getIntExtra("bandId", -1);
 
@@ -114,75 +103,87 @@ public class BandDetailsActivity extends AppCompatActivity {
     }
 
     private void loadBandDetails() {
-        executor.execute(() -> {
-            Band band = database.bandDao().getBandById(bandId);
-            if (band == null) {
-                runOnUiThread(this::finish);
-                return;
-            }
-            int currentUserId = SessionManager.getCurrentUserId();
-            BandMember currentMembership = database.bandMemberDao().getMembership(currentUserId, bandId);
-            boolean isAdmin = band.getCreatedByUserId() == currentUserId;
-            if (!isAdmin && currentMembership != null && currentMembership.getRole() == BandRole.ADMIN) {
-                isAdmin = true;
+        setButtonsEnabled(false);
+        ApiClient.getApiService().getBandDetails(bandId).enqueue(new Callback<BandDto>() {
+            @Override
+            public void onResponse(Call<BandDto> call, Response<BandDto> response) {
+                if (response.isSuccessful() && response.body() != null) {
+                    BandDto band = response.body();
+
+                    bandNameText.setText(band.getName());
+                    String genres = band.getGenresPlaying().toString().replace("[", "").replace("]", "");
+                    bandGenresText.setText("Genres: " + genres);
+                    bandLocationText.setText("Location: " + band.getLocation());
+
+                    boolean isAdmin = band.getRole() == BandRole.ADMIN;
+                    boolean isCreator = band.isCreator();
+                    joinRequestsButton.setVisibility(isAdmin ? View.VISIBLE : View.GONE);
+                    createListingButton.setVisibility(isAdmin ? View.VISIBLE : View.GONE);
+                    editBandButton.setVisibility(isAdmin ? View.VISIBLE : View.GONE);
+                    deleteBandButton.setVisibility(isCreator ? View.VISIBLE : View.GONE);
+                    leaveBandButton.setVisibility(!isCreator ? View.VISIBLE : View.GONE);
+                    setButtonsEnabled(true);
+                } else {
+                    showMessage("Server error: " + response.code());
+                    finish();
+                }
             }
 
-            boolean isMember = currentMembership != null;
-            boolean finalIsAdmin = isAdmin;
-            runOnUiThread(() -> {
-                bandNameText.setText(band.getName());
-                String genres = band.getGenresPlaying().toString().replace("[", "").replace("]", "");
-                bandGenresText.setText("Genres: " + genres);
-                bandLocationText.setText("Location: " + band.getLocation());
-                if (finalIsAdmin) {
-                    joinRequestsButton.setVisibility(View.VISIBLE);
-                    createListingButton.setVisibility(View.VISIBLE);
-                    editBandButton.setVisibility(View.VISIBLE);
-                    deleteBandButton.setVisibility(View.VISIBLE);
-                } else {
-                    joinRequestsButton.setVisibility(View.GONE);
-                    createListingButton.setVisibility(View.GONE);
-                    editBandButton.setVisibility(View.GONE);
-                    deleteBandButton.setVisibility(View.GONE);
-                }
-                if (!finalIsAdmin && isMember) {
-                    leaveBandButton.setVisibility(View.VISIBLE);
-                } else {
-                    leaveBandButton.setVisibility(View.GONE);
-                }
-            });
+            @Override
+            public void onFailure(Call<BandDto> call, Throwable t) {
+                showMessage("Could not connect to server");
+                finish();
+            }
         });
     }
 
     private void leaveBand() {
-        executor.execute(() -> {
-            boolean left = membershipService.leaveBand(SessionManager.getCurrentUserId(), bandId);
-            runOnUiThread(() -> {
-                if (left) {
-                    Toast.makeText(BandDetailsActivity.this, "You left the band", Toast.LENGTH_SHORT).show();
-                    finish();
-                } else {
-                    Toast.makeText(BandDetailsActivity.this, "Cannot leave band", Toast.LENGTH_SHORT).show();
-                }
-            });
-        });
+        executeBandAction(ApiClient.getApiService().leaveBand(bandId), "You left the band");
+    }
+    private void deleteBand() {
+        executeBandAction(ApiClient.getApiService().deleteBand(bandId), "Band deleted");
     }
 
     private void showDeleteConfirmation() {
         new AlertDialog.Builder(this).setTitle("Delete band").setMessage("Are you sure you want to delete this band?").setPositiveButton("Delete", (dialog, which) -> deleteBand()).setNegativeButton("Cancel", null).show();
     }
 
-    private void deleteBand() {
-        executor.execute(() -> {
-            boolean deleted = membershipService.deleteBand(SessionManager.getCurrentUserId(), bandId);
-            runOnUiThread(() -> {
-                if (deleted) {
-                    Toast.makeText(BandDetailsActivity.this, "Band deleted", Toast.LENGTH_SHORT).show();
+    private void executeBandAction(Call<Void> call, String successMessage) {
+        setButtonsEnabled(false);
+        call.enqueue(new Callback<Void>() {
+            @Override
+            public void onResponse(Call<Void> call, Response<Void> response) {
+                if (response.isSuccessful()) {
+                    showMessage(successMessage);
                     finish();
                 } else {
-                    Toast.makeText(BandDetailsActivity.this, "Cannot delete band", Toast.LENGTH_SHORT).show();
+                    setButtonsEnabled(true);
+                    if (response.code() == 403) {
+                        showMessage("You do not have permission");
+                    } else {
+                        showMessage("Server error: " + response.code());
+                    }
                 }
-            });
+            }
+
+            @Override
+            public void onFailure(Call<Void> call, Throwable t) {
+                setButtonsEnabled(true);
+                showMessage("Could not connect to server");
+            }
         });
+    }
+
+    private void setButtonsEnabled(boolean enabled) {
+        membersButton.setEnabled(enabled);
+        joinRequestsButton.setEnabled(enabled);
+        editBandButton.setEnabled(enabled);
+        deleteBandButton.setEnabled(enabled);
+        leaveBandButton.setEnabled(enabled);
+        createListingButton.setEnabled(enabled);
+    }
+
+    private void showMessage(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 }

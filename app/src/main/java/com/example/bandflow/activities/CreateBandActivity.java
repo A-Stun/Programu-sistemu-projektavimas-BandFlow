@@ -11,25 +11,24 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.bandflow.R;
-import com.example.bandflow.data.database.BandFlowDatabase;
-import com.example.bandflow.model.Band;
+import com.example.bandflow.api.ApiClient;
+import com.example.bandflow.api.dto.BandDto;
+import com.example.bandflow.api.dto.BandRequest;
 import com.example.bandflow.model.Genre;
-import com.example.bandflow.session.SessionManager;
 
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class CreateBandActivity extends AppCompatActivity {
     private int bandId = -1;
     private Button genreButton;
     private EditText bandNameInput;
     private EditText locationInput;
-
-    private BandFlowDatabase database;
-    private ExecutorService executor;
+    private Button createBandButton;
     private final List<Genre> selectedGenres = new ArrayList<>();
 
     @Override
@@ -50,9 +49,7 @@ public class CreateBandActivity extends AppCompatActivity {
         bandNameInput = findViewById(R.id.bandNameInput);
         locationInput = findViewById(R.id.locationInput);
         genreButton = findViewById(R.id.genreButton);
-        Button createBandButton = findViewById(R.id.createBandButton);
-        database = BandFlowDatabase.getInstance(this);
-        executor = Executors.newSingleThreadExecutor();
+        createBandButton = findViewById(R.id.createBandButton);
 
         createBandButton.setOnClickListener(v ->
                 createBand()
@@ -68,21 +65,37 @@ public class CreateBandActivity extends AppCompatActivity {
     }
 
     private void loadBandForEditing(int bandId) {
-        executor.execute(() -> {
-            Band band = database.bandDao().getBandById(bandId);
-            if(band == null){
-                runOnUiThread(this::finish);
-                return;
+        createBandButton.setEnabled(false);
+        ApiClient.getApiService().getBandDetails(bandId).enqueue(new Callback<BandDto>() {
+            @Override
+            public void onResponse(Call<BandDto> call, Response<BandDto> response) {
+                if (response.isSuccessful() && response.body() != null) {
+                    BandDto band = response.body();
+                    nameInputUpdate(band);
+                    createBandButton.setEnabled(true);
+                } else {
+                    showMessage("Server error: " + response.code());
+                    finish();
+                }
             }
 
-            runOnUiThread(() -> {
-                bandNameInput.setText(band.getName());
-                locationInput.setText(band.getLocation());
-                selectedGenres.clear();
-                selectedGenres.addAll(band.getGenresPlaying());
-                updateGenreButtonText();
-            });
+            @Override
+            public void onFailure(Call<BandDto> call, Throwable t) {
+                showMessage("Could not connect to server");
+                finish();
+            }
         });
+    }
+
+    private void nameInputUpdate(BandDto band) {
+
+        bandNameInput.setText(band.getName());
+        locationInput.setText(band.getLocation());
+
+        selectedGenres.clear();
+        selectedGenres.addAll(band.getGenresPlaying());
+
+        updateGenreButtonText();
     }
 
     private void showGenreDialog() {
@@ -128,47 +141,54 @@ public class CreateBandActivity extends AppCompatActivity {
         String name = bandNameInput.getText().toString().trim();
         String location = locationInput.getText().toString().trim();
         if (name.isEmpty()) {
-            Toast.makeText(this, "Enter band name", Toast.LENGTH_SHORT).show();
+            showMessage("Enter band name");
             return;
         }
+
         if (selectedGenres.isEmpty()) {
-            Toast.makeText(this, "Select at least one genre", Toast.LENGTH_SHORT).show();
+            showMessage("Select at least one genre");
             return;
         }
 
         if (location.isEmpty()) {
-            Toast.makeText(this, "Enter location", Toast.LENGTH_SHORT).show();
+            showMessage("Enter location");
             return;
         }
 
-        executor.execute(() -> {
-            if(bandId == -1){
-                Band band = new Band();
-                band.setName(name);
-                band.setGenresPlaying(new ArrayList<>(selectedGenres));
-                band.setLocation(location);
-                band.setCreatedByUserId(SessionManager.getCurrentUserId());
-                band.setCreationDate(LocalDate.now());
-                database.bandDao().insert(band);
-                runOnUiThread(() -> {
-                    Toast.makeText(CreateBandActivity.this, "Band created", Toast.LENGTH_SHORT).show();
+        BandRequest request = new BandRequest(name, new ArrayList<>(selectedGenres), location);
+        boolean creating = bandId == -1;
+        Call<BandDto> call;
+
+        if (creating) {
+            call = ApiClient.getApiService().createBand(request);
+        } else {
+            call = ApiClient.getApiService().updateBand(bandId, request);
+        }
+
+        createBandButton.setEnabled(false);
+        call.enqueue(new Callback<BandDto>() {
+            @Override
+            public void onResponse(Call<BandDto> call, Response<BandDto> response) {
+                createBandButton.setEnabled(true);
+                if (response.isSuccessful()) {
+                    showMessage(creating ? "Band created" : "Band information updated");
                     finish();
-                });
-            }
-            else{
-                Band band = database.bandDao().getBandById(bandId);
-                if (band == null){
-                    return;
+                } else if (response.code() == 403) {
+                    showMessage("You do not have permission");
+                } else {
+                    showMessage("Server error: " + response.code());
                 }
-                band.setName(name);
-                band.setGenresPlaying(new ArrayList<>(selectedGenres));
-                band.setLocation(location);
-                database.bandDao().update(band);
-                runOnUiThread(() -> {
-                    Toast.makeText(CreateBandActivity.this, "Band information updated", Toast.LENGTH_SHORT).show();
-                    finish();
-                });
+            }
+
+            @Override
+            public void onFailure(Call<BandDto> call, Throwable t) {
+                createBandButton.setEnabled(true);
+                showMessage("Could not connect to server");
             }
         });
+    }
+
+    private void showMessage(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 }

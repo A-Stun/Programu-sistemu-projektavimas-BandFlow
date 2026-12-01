@@ -14,18 +14,15 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.bandflow.R;
 import com.example.bandflow.adapter.BandSearchAdapter;
-import com.example.bandflow.data.database.BandFlowDatabase;
+import com.example.bandflow.api.ApiClient;
+import com.example.bandflow.api.dto.SearchResultDto;
 import com.example.bandflow.model.Band;
-import com.example.bandflow.model.BandMember;
 import com.example.bandflow.model.ExperienceLevel;
 import com.example.bandflow.model.Genre;
 import com.example.bandflow.model.Instrument;
-import com.example.bandflow.model.JoinRequest;
-import com.example.bandflow.model.JoinRequestStatus;
 import com.example.bandflow.model.Listing;
 import com.example.bandflow.model.ListingType;
 import com.example.bandflow.model.SearchResult;
-import com.example.bandflow.service.SearchService;
 import com.example.bandflow.session.SessionManager;
 import com.google.android.material.chip.Chip;
 
@@ -33,8 +30,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class SearchBandActivity extends AppCompatActivity {
 
@@ -43,9 +42,7 @@ public class SearchBandActivity extends AppCompatActivity {
     private String selectedLocation;
     private ExperienceLevel selectedExperienceLevel;
     private BandSearchAdapter bandSearchAdapter;
-    private BandFlowDatabase database;
-    private SearchService searchService;
-    private ExecutorService executor;
+    private Call<List<SearchResultDto>> searchCall;
 
     @Override
     protected void onCreate(Bundle savedInstanceState){
@@ -56,9 +53,6 @@ public class SearchBandActivity extends AppCompatActivity {
         }
 
         setContentView(R.layout.activity_search_band);
-        database = BandFlowDatabase.getInstance(this);
-        searchService = new SearchService();
-        executor = Executors.newSingleThreadExecutor();
         RecyclerView bandRecyclerView = findViewById(R.id.bandRecyclerView);
 
         bandSearchAdapter = new BandSearchAdapter(new ArrayList<>(),new HashMap<>());
@@ -165,55 +159,87 @@ public class SearchBandActivity extends AppCompatActivity {
     }
 
     private void sendJoinRequest(Listing listing) {
-        int currentUserId = SessionManager.getCurrentUserId();
         if (listing.getBandId() == null) {
             return;
         }
-        int bandId = listing.getBandId();
-        executor.execute(() -> {
-            BandMember existingMember = database.bandMemberDao().getMembership(currentUserId,bandId);
-            if(existingMember != null){
-                runOnUiThread(() ->
-                        Toast.makeText(SearchBandActivity.this, "You are already a member of this band", Toast.LENGTH_SHORT).show()
-                );
-                return;
+
+        ApiClient.getApiService().sendJoinRequest(listing.getBandId(),listing.getId()).enqueue(new Callback<Void>() {
+            @Override
+            public void onResponse(Call<Void> call, Response<Void> response) {
+                if (response.isSuccessful()) {
+                    showMessage("Join request sent");
+                } else if (response.code() == 409) {
+                    showMessage("Request already sent or you are already a member");
+                } else {
+                    showMessage("Server error: " + response.code());
+                }
             }
-            JoinRequest existingRequest = database.joinRequestDao().getRequestByUserBandAndStatus(currentUserId,bandId, JoinRequestStatus.PENDING);
-            if(existingRequest != null){
-                runOnUiThread(() ->
-                        Toast.makeText(SearchBandActivity.this, "Join request already sent", Toast.LENGTH_SHORT).show()
-                );
-                return;
+
+            @Override
+            public void onFailure(Call<Void> call, Throwable t) {
+                showMessage("Could not connect to server");
             }
-            JoinRequest joinRequest = new JoinRequest(currentUserId, bandId, listing.getId());
-            database.joinRequestDao().insert(joinRequest);
-            runOnUiThread(() ->
-                    Toast.makeText(SearchBandActivity.this, "Join request sent", Toast.LENGTH_SHORT).show()
-            );
         });
     }
 
-    private void runSearch(){
-        executor.execute(() -> {
-            List<Listing> listings = database.listingDao().getListingsByType(ListingType.BAND_LOOKING_FOR_A_MUSICIAN);
-            List<Genre> selectedGenres = new ArrayList<>();
-            if(selectedGenre != null){
-                selectedGenres.add(selectedGenre);
+    private void runSearch() {
+        List<Genre> selectedGenres = new ArrayList<>();
+        if (selectedGenre != null) {
+            selectedGenres.add(selectedGenre);
+        }
+        if (searchCall != null) {
+            searchCall.cancel();
+        }
+        searchCall = ApiClient.getApiService().searchBands(selectedInstrument, selectedExperienceLevel, selectedGenres, selectedLocation);
+        searchCall.enqueue(new Callback<List<SearchResultDto>>() {
+
+            @Override
+            public void onResponse(Call<List<SearchResultDto>> call, Response<List<SearchResultDto>> response) {
+                if (call != searchCall) {
+                    return;
+                }
+
+                if (response.isSuccessful() && response.body() != null) {
+                    List<SearchResult> results = new ArrayList<>();
+                    Map<Integer, Band> bandMap = new HashMap<>();
+
+                    for (SearchResultDto dto : response.body()) {
+                        Listing listing = new Listing();
+
+                        listing.setId(dto.getListingId());
+                        listing.setBandId(dto.getBandId());
+                        listing.setListingType(ListingType.BAND_LOOKING_FOR_A_MUSICIAN);
+                        listing.setInstrument(dto.getInstrument());
+                        listing.setExperienceLevel(dto.getExperienceLevel());
+                        listing.setGenres(dto.getGenres());
+                        listing.setLocation(dto.getLocation());
+                        listing.setDescription(dto.getDescription());
+
+                        results.add(new SearchResult(listing, dto.getScore()));
+                        if (dto.getBandId() != null) {
+                            Band band = new Band();
+                            band.setId(dto.getBandId());
+                            band.setName(dto.getBandName());
+                            bandMap.put(band.getId(), band);
+                        }
+                    }
+                    bandSearchAdapter.setData(results, bandMap);
+                } else {
+                    showMessage("Server error: " + response.code());
+                }
             }
 
-            List<SearchResult> results = searchService.searchBands(listings,selectedInstrument,selectedExperienceLevel,selectedGenres,selectedLocation,SessionManager.getCurrentUserId());
-            List<Band> bands = database.bandDao().getAllBands();
-            Map<Integer, Band> bandMap = new HashMap<>();
-            for(Band band : bands){
-                bandMap.put(band.getId(), band);
+            @Override
+            public void onFailure(Call<List<SearchResultDto>> call, Throwable t) {
+                if (call != searchCall || call.isCanceled()) {
+                    return;
+                }
+                showMessage("Could not connect to server");
             }
-            Log.d("SearchBandActivity","Paieskos rezultatu: " + results.size());
-            for(SearchResult result : results){
-                Log.d("SearchBandActivity","Listing ID: " + result.getListing().getId() + ", score: " + result.getScore());
-            }
-            runOnUiThread(() -> {
-                bandSearchAdapter.setData(results, bandMap);
-            });
         });
+    }
+
+    private void showMessage(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 }

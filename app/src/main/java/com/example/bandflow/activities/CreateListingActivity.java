@@ -10,29 +10,27 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.bandflow.R;
-import com.example.bandflow.data.database.BandFlowDatabase;
+import com.example.bandflow.api.ApiClient;
+import com.example.bandflow.api.dto.ListingRequest;
 import com.example.bandflow.model.ExperienceLevel;
 import com.example.bandflow.model.Genre;
 import com.example.bandflow.model.Instrument;
-import com.example.bandflow.model.Listing;
-import com.example.bandflow.model.ListingType;
-import com.example.bandflow.session.SessionManager;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 
 public class CreateListingActivity extends AppCompatActivity {
     private Button instrumentButton;
     private Button experienceButton;
     private Button genreButton;
+    private Button createListingButton;
 
     private EditText locationInput;
     private EditText descriptionInput;
-
-    private BandFlowDatabase database;
-    private ExecutorService executor;
 
     private int bandId = -1;
 
@@ -55,10 +53,7 @@ public class CreateListingActivity extends AppCompatActivity {
         instrumentButton = findViewById(R.id.instrumentButton);
         experienceButton = findViewById(R.id.experienceButton);
         genreButton = findViewById(R.id.genreButton);
-        Button createListingButton = findViewById(R.id.createListingButton);
-
-        database = BandFlowDatabase.getInstance(this);
-        executor = Executors.newSingleThreadExecutor();
+        createListingButton = findViewById(R.id.createListingButton);
 
         genreButton.setOnClickListener(v -> showGenreDialog());
         experienceButton.setOnClickListener(v -> showExperienceDialog());
@@ -136,42 +131,51 @@ public class CreateListingActivity extends AppCompatActivity {
         String location = locationInput.getText().toString().trim();
         String description = descriptionInput.getText().toString().trim();
         if (selectedInstrument == null) {
-            Toast.makeText(this, "Select instrument", Toast.LENGTH_SHORT).show();
+            showMessage("Select instrument");
             return;
         }
         if (selectedExperience == null) {
-            Toast.makeText(this, "Select experience", Toast.LENGTH_SHORT).show();
+            showMessage("Select experience");
             return;
         }
         if (selectedGenres.isEmpty()) {
-            Toast.makeText(this, "Select at least one genre", Toast.LENGTH_SHORT).show();
+            showMessage("Select at least one genre");
             return;
         }
         if (location.isEmpty()) {
-            Toast.makeText(this, "Enter location", Toast.LENGTH_SHORT).show();
+            showMessage("Enter location");
             return;
         }
         if (description.isEmpty()) {
-            Toast.makeText(this, "Enter description", Toast.LENGTH_SHORT).show();
+            showMessage("Enter description");
             return;
         }
 
-        executor.execute(() -> {
-            Listing listing = new Listing();
-            listing.setCreatedByUserId(SessionManager.getCurrentUserId());
-            listing.setBandId(bandId);
-            listing.setListingType(ListingType.BAND_LOOKING_FOR_A_MUSICIAN);
-            listing.setInstrument(selectedInstrument);
-            listing.setExperienceLevel(selectedExperience);
-            listing.setGenres(new ArrayList<>(selectedGenres));
-            listing.setLocation(location);
-            listing.setDescription(description);
+        ListingRequest request = new ListingRequest(selectedInstrument, selectedExperience, new ArrayList<>(selectedGenres), location, description);
+        createListingButton.setEnabled(false);
+        ApiClient.getApiService().createListing(bandId, request).enqueue(new Callback<Void>() {
+            @Override
+            public void onResponse(Call<Void> call, Response<Void> response) {
+                createListingButton.setEnabled(true);
+                if (response.isSuccessful()) {
+                    showMessage("Listing created");
+                    finish();
+                } else if (response.code() == 403) {
+                    showMessage("You do not have permission");
+                } else {
+                    showMessage("Server error: " + response.code());
+                }
+            }
 
-            database.listingDao().insert(listing);
-            runOnUiThread(() -> {
-                Toast.makeText(CreateListingActivity.this, "Listing created", Toast.LENGTH_SHORT).show();
-                finish();
-            });
+            @Override
+            public void onFailure(Call<Void> call, Throwable t) {
+                createListingButton.setEnabled(true);
+                showMessage("Could not connect to server");
+            }
         });
+    }
+
+    private void showMessage(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 }
