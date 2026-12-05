@@ -1,9 +1,5 @@
 package com.example.bandflow.model;
 
-import androidx.room.Entity;
-import androidx.room.Ignore;
-import androidx.room.PrimaryKey;
-
 import java.util.List;
 
 import lombok.Getter;
@@ -13,9 +9,7 @@ import lombok.Setter;
 @Getter
 @Setter
 @NoArgsConstructor
-@Entity(tableName = "listings")
 public class Listing {
-    @PrimaryKey(autoGenerate = true)
     private int id;
     private int createdByUserId;
     private Integer bandId;   //kad galetu but null naudojamas Integer
@@ -26,7 +20,6 @@ public class Listing {
     private String location;
     private String description;
 
-    @Ignore
     public Listing(int createdByUserId, Integer bandId, ListingType listingType, Instrument instrument, ExperienceLevel experienceLevel, List<Genre> genres, String location, String description) {
         this.createdByUserId = createdByUserId;
         this.bandId = bandId;

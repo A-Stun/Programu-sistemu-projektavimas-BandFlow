@@ -16,4 +16,6 @@ public class ProfileRequest {
     private String currentPassword;
     private String newPassword;
     private String confirmPassword;
+    private String description;
+    private boolean lookingForBand;
 }

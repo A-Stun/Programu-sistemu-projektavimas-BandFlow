@@ -8,6 +8,7 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -37,10 +38,13 @@ public class ProfileActivity extends AppCompatActivity {
     private Button addInstrumentButton;
     private EditText nameInput;
     private EditText locationInput;
+    private EditText descriptionInput;
+    private SwitchCompat lookingForBandSwitch;
     private Button genreButton;
     private EditText currentPasswordInput;
     private EditText newPasswordInput;
     private EditText confirmPasswordInput;
+
 
     private Button saveProfileButton;
     private final List<Genre> selectedGenres = new ArrayList<>();
@@ -55,6 +59,8 @@ public class ProfileActivity extends AppCompatActivity {
         instrumentsRecyclerView = findViewById(R.id.instrumentsRecyclerView);
         nameInput = findViewById(R.id.nameInput);
         locationInput = findViewById(R.id.locationInput);
+        descriptionInput = findViewById(R.id.descriptionInput);
+        lookingForBandSwitch = findViewById(R.id.lookingForBandSwitch);
         genreButton = findViewById(R.id.genreButton);
         addInstrumentButton = findViewById(R.id.addInstrumentButton);
         ImageButton backButton = findViewById(R.id.backButton);
@@ -159,6 +165,8 @@ public class ProfileActivity extends AppCompatActivity {
     private void saveProfile() {
         String name = nameInput.getText().toString().trim();
         String location = locationInput.getText().toString().trim();
+        String description = descriptionInput.getText().toString().trim();
+        boolean lookingForBand = lookingForBandSwitch.isChecked();
         String currentPassword = currentPasswordInput.getText().toString();
         String newPassword = newPasswordInput.getText().toString();
         String confirmPassword = confirmPasswordInput.getText().toString();
@@ -196,7 +204,7 @@ public class ProfileActivity extends AppCompatActivity {
             instruments.add(new UserInstrumentDto(instrument.getInstrument(), instrument.getExperienceLevel()));
         }
 
-        ProfileRequest request = new ProfileRequest(name, location, new ArrayList<>(selectedGenres), instruments, currentPassword, newPassword, confirmPassword);
+        ProfileRequest request = new ProfileRequest(name, location, new ArrayList<>(selectedGenres), instruments, currentPassword, newPassword, confirmPassword, description, lookingForBand);
         saveProfileButton.setEnabled(false);
 
         ApiClient.getApiService().updateProfile(request).enqueue(new Callback<ProfileDto>() {
@@ -248,6 +256,8 @@ public class ProfileActivity extends AppCompatActivity {
     private void applyProfile(ProfileDto profile) {
         nameInput.setText(profile.getName());
         locationInput.setText(profile.getLocation());
+        descriptionInput.setText(profile.getDescription());
+        lookingForBandSwitch.setChecked(profile.isLookingForBand());
         selectedGenres.clear();
         selectedGenres.addAll(profile.getFavouriteGenres());
 

@@ -1,9 +1,5 @@
 package com.example.bandflow.model;
 
-import androidx.room.Entity;
-import androidx.room.Ignore;
-import androidx.room.PrimaryKey;
-
 import java.time.LocalDate;
 import java.util.List;
 
@@ -15,9 +11,8 @@ import lombok.Setter;
 @Getter
 @Setter
 @NoArgsConstructor
-@Entity(tableName = "bands")
+
 public class Band {
-    @PrimaryKey(autoGenerate = true)
     private int id;
     private String name;
     private List<Genre> genresPlaying;
@@ -25,7 +20,6 @@ public class Band {
     private int createdByUserId;
     private LocalDate creationDate;
 
-    @Ignore
     public Band(String name, List<Genre> genresPlaying, String location, int createdByUserId, LocalDate creationDate) {
         this.name = name;
         this.genresPlaying = genresPlaying;

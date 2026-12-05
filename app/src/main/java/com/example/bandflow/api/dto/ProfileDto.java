@@ -13,4 +13,6 @@ public class ProfileDto {
     private String location;
     private List<Genre> favouriteGenres;
     private List<UserInstrumentDto> instruments;
+    private String description;
+    private boolean lookingForBand;
 }

@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "com.example.bandflow"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.example.bandflow"
@@ -40,12 +40,8 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)
-    compileOnly("org.projectlombok:lombok:1.18.48")
-    annotationProcessor("org.projectlombok:lombok:1.18.48")
-
-    implementation("androidx.room:room-runtime:2.8.5")
-    annotationProcessor("androidx.room:room-compiler:2.8.5")
-
-    implementation("com.squareup.retrofit2:retrofit:2.11.0")
-    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+    compileOnly(libs.lombok)
+    annotationProcessor(libs.lombok)
+    implementation(libs.retrofit)
+    implementation(libs.converter.gson)
 }

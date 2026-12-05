@@ -1,12 +1,14 @@
 package com.example.bandflow.api;
 
 import com.example.bandflow.api.dto.BandDto;
+import com.example.bandflow.api.dto.BandInvitationDto;
 import com.example.bandflow.api.dto.BandMemberDto;
 import com.example.bandflow.api.dto.BandRequest;
 import com.example.bandflow.api.dto.JoinRequestDto;
 import com.example.bandflow.api.dto.ListingRequest;
 import com.example.bandflow.api.dto.LoginRequest;
 import com.example.bandflow.api.dto.LoginResponse;
+import com.example.bandflow.api.dto.MusicianSearchResultDto;
 import com.example.bandflow.api.dto.ProfileDto;
 import com.example.bandflow.api.dto.ProfileRequest;
 import com.example.bandflow.api.dto.RegisterRequest;
@@ -82,4 +84,19 @@ public interface ApiService {
 
     @PATCH("api/bands/{bandId}/join-requests/{requestId}/reject")
     Call<Void> rejectRequest(@Path("bandId") int bandId, @Path("requestId") int requestId);
+
+    @GET("api/search/musicians")
+    Call<List<MusicianSearchResultDto>> searchMusicians(@Query("instrument") Instrument instrument, @Query("experienceLevel") ExperienceLevel experienceLevel, @Query("genres") List<Genre> genres, @Query("location") String location);
+
+    @POST("api/bands/{bandId}/invitations/{invitedUserId}")
+    Call<Void> sendInvitation(@Path("bandId") int bandId, @Path("invitedUserId") int invitedUserId);
+
+    @GET("api/invitations/my")
+    Call<List<BandInvitationDto>> getMyInvitations();
+
+    @PATCH("api/bands/{bandId}/invitations/{invitationId}/accept")
+    Call<Void> acceptInvitation(@Path("bandId") int bandId, @Path("invitationId") int invitationId);
+
+    @PATCH("api/bands/{bandId}/invitations/{invitationId}/reject")
+    Call<Void> rejectInvitation(@Path("bandId") int bandId, @Path("invitationId") int invitationId);
 }
