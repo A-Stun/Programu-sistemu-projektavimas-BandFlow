@@ -47,11 +47,9 @@ public class BandDetailsActivity extends AppCompatActivity {
         }
 
         ImageButton backButton = findViewById(R.id.backButton);
-
         bandNameText = findViewById(R.id.bandNameText);
         bandGenresText = findViewById(R.id.bandGenresText);
         bandLocationText = findViewById(R.id.bandLocationText);
-
         createListingButton = findViewById(R.id.createListingButton);
         membersButton = findViewById(R.id.membersButton);
         joinRequestsButton = findViewById(R.id.joinRequestsButton);

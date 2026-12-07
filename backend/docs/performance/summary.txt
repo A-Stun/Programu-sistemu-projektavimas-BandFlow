@@ -1,0 +1,10 @@
+Searchable musician profiles: 10000 (+1 searching account)
+Bands: 10000
+Listings: 10000
+Warm-up: 10 requests per endpoint (excluded)
+Measured requests: 50 per endpoint, sequential
+Criterion: at least 90% successful responses within 1000 ms
+
+Bands: 50/50 within limit (100.0%), avg 143.46 ms, P90 152.56 ms, P95 159.35 ms, max 433.62 ms
+Musicians: 50/50 within limit (100.0%), avg 198.43 ms, P90 216.58 ms, P95 228.27 ms, max 277.87 ms
+All: 100/100 within limit (100.0%), avg 170.94 ms, P90 208.32 ms, P95 219.31 ms, max 433.62 ms
